@@ -1,36 +1,100 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
+# Tool-Using AI: Product Price Lookup
 
-## Getting Started
+An AI model that answers product price questions by **calling a function** instead of guessing. Built with Next.js and Groq's free API.
 
-First, run the development server:
+## What it does
+
+You ask a question like "What is the price of the MacBook Air?". The AI model decides it needs data, calls a `get_price` function, my code looks up the price in a local `products.json` file, and the model uses that result to write the final answer.
+
+## Tech
+
+- Next.js (App Router, JavaScript)
+- Groq API (free tier), model: `openai/gpt-oss-120b`
+- Local data file: `data/products.json`
+
+## Setup
+
+```bash
+git clone https://github.com/avnishasingh/tool-using-ai-agent.git
+cd tool-using-ai-agent
+npm install
+```
+
+Create a `.env.local` file in the project root:
+
+```
+GROQ_API_KEY=your_groq_api_key
+```
+
+Get a free key at https://console.groq.com, then run:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000
 
-You can start editing the page by modifying `app/page.js`. The page auto-updates as you edit the file.
+## The tool-use loop, step by step
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The core logic is in `app/api/chat/route.js`.
 
-## Learn More
+**Step 1: Define the tool.**
+I describe the function to the model with a name (`get_price`), a description, and a JSON schema for its input (`product_name`). The model can only call tools it knows about.
 
-To learn more about Next.js, take a look at the following resources:
+**Step 2: User asks a question.**
+The question and the list of tools are sent to the model together.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+**Step 3: The model decides to call the tool.**
+Instead of answering in text, the model returns a `tool_calls` response, for example `get_price({"product_name": "MacBook Air"})`. The model does not run any code itself, it only asks for the function to be run.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+**Step 4: My code runs the function.**
+The server reads the request, runs the real `getPrice()` function, and looks up the product in `products.json`.
 
-## Deploy on Vercel
+**Step 5: Return the result to the model.**
+The result is added to the conversation as a message with `role: "tool"`, linked to the original call by `tool_call_id`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+**Step 6: The model writes the final answer.**
+The model reads the tool result and replies in natural language. The loop ends when the model returns a normal answer with no more tool calls (limited to 5 rounds for safety).
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Flow
+
+```
+User question
+     |
+     v
+Model (sees question + tool list)
+     |  tool_calls: get_price("MacBook Air")
+     v
+My code runs getPrice() -> reads products.json
+     |  tool result: {"price_inr": 114900}
+     v
+Model (reads result)
+     |
+     v
+Final answer: "The MacBook Air is priced at Rs 114,900"
+```
+
+## Screenshots
+
+**Success case**
+
+![Success](screenshots/success.png)
+
+**Product not found (error handling)**
+
+![Not found](screenshots/not-found.png)
+
+## Error handling
+
+If the product is not in the catalog, the tool returns an error with the list of available products, and the model tells the user instead of inventing a price.
+
+## What I learned
+
+- A model never executes code, it only requests a tool call and my code does the real work
+- The loop (call model, run tool, send result, repeat) is the base of every AI agent
+- Clear tool descriptions and a system prompt stop the model from guessing
+
+## Next improvements
+
+- Add more tools (compare prices, check stock)
+- Show the loop live in the UI as it happens
